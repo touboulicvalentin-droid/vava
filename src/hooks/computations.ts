@@ -26,7 +26,9 @@ export function realtimeValueEUR(
   }
   if (isMarket) {
     const live =
-      e.type === "Action" ? market.stock[e.nom]?.prix : market.crypto[e.nom]?.prix;
+      e.type === "Action"
+        ? (market.stock[e.nom]?.price ?? null)
+        : (market.crypto[e.nom]?.prix ?? null);
     if (live != null && e.quantite != null) return e.quantite * live * usdRate;
     return e.montant * usdRate; // repli : montant investi converti
   }
@@ -64,28 +66,56 @@ export function useEntriesEUR(entries: Entry[], usdRate: number): Entry[] {
   );
 }
 
-export function useTotals(entriesEUR: Entry[]) {
+export function useTotals(
+  entries: Entry[],
+  usdRate: number,
+  market: MarketSnapshot,
+) {
   return useMemo(() => {
-    const totalInvesti = entriesEUR.reduce((s, e) => s + e.montant, 0);
-    const totalGains = entriesEUR.reduce((s, e) => s + gainTotal(e), 0);
-    const capitalBloque = entriesEUR
+    let totalInvesti = 0;
+    let totalGains = 0;
+
+    entries.forEach((e) => {
+      const isMarket = e.type === "Action" || e.type === "Crypto";
+      const investi = isMarket ? e.montant * usdRate : e.montant;
+
+      if (isMarket && e.statut === "Vendu") {
+        // Gain réalisé = prix de vente − montant investi (tous deux en USD, convertis en EUR)
+        const prixVente = (e.valeur || 0) * usdRate;
+        totalInvesti += investi;
+        totalGains += prixVente - investi;
+      } else if (isMarket) {
+        // Actif en cours : pas encore vendu, gain = 0 (pas de gain réalisé)
+        totalInvesti += investi;
+      } else {
+        // Crowdfunding / Immobilier / Autre : gains saisis manuellement
+        totalInvesti += investi;
+        totalGains += gainTotal(e);
+      }
+    });
+
+    const capitalBloque = entries
       .filter((e) => e.type === "Crowdfunding" && e.statut !== "Remboursé")
       .reduce((s, e) => s + e.montant, 0);
+
     return {
       totalInvesti,
       totalGains,
       capitalBloque,
       rendement: totalInvesti ? (totalGains / totalInvesti) * 100 : 0,
     };
-  }, [entriesEUR]);
+  }, [entries, usdRate, market]);
 }
 
 export function useAllocation(entriesEUR: Entry[]): AllocationDatum[] {
   return useMemo(() => {
     const byType: Record<string, number> = {};
-    entriesEUR.forEach((e) => {
-      byType[e.type] = (byType[e.type] || 0) + e.montant;
-    });
+    // Exclure les vendus de l'allocation
+    entriesEUR
+      .filter((e) => !((e.type === "Action" || e.type === "Crypto") && e.statut === "Vendu"))
+      .forEach((e) => {
+        byType[e.type] = (byType[e.type] || 0) + e.montant;
+      });
     const arr = TYPES.map((t) => ({ name: t, value: byType[t] || 0 })).filter((d) => d.value > 0);
     const total = arr.reduce((s, d) => s + d.value, 0);
     return arr.map((d) => ({ ...d, pct: total ? (d.value / total) * 100 : 0 }));
@@ -147,7 +177,9 @@ export function useComparatif(
   }, [patrimoine, sp500]);
 }
 
-/** Total patrimoine temps réel (EUR) restreint aux types sélectionnés. */
+/** Total patrimoine temps réel (EUR) restreint aux types sélectionnés.
+ *  Les actifs Actions/Crypto vendus sont EXCLUS : ils ne font plus partie du patrimoine,
+ *  leur produit de vente est affiché séparément comme "argent liquide". */
 export function useTotalRealtime(
   entries: Entry[],
   usdRate: number,
@@ -159,7 +191,12 @@ export function useTotalRealtime(
     let valeur = 0;
     let investi = 0;
     entries
-      .filter((e) => set.has(e.type))
+      .filter((e) => {
+        if (!set.has(e.type)) return false;
+        // Exclure les Actions/Crypto vendues du patrimoine en cours
+        if ((e.type === "Action" || e.type === "Crypto") && e.statut === "Vendu") return false;
+        return true;
+      })
       .forEach((e) => {
         valeur += realtimeValueEUR(e, usdRate, market);
         const isMarket = e.type === "Action" || e.type === "Crypto";
@@ -174,7 +211,8 @@ export function useTotalRealtime(
   }, [entries, usdRate, market, selectedTypes]);
 }
 
-/** Évolution cumulée du patrimoine temps réel par mois d'acquisition, filtrée par type. */
+/** Évolution cumulée du patrimoine temps réel par mois d'acquisition, filtrée par type.
+ *  Les Actions/Crypto vendues sont exclues. */
 export function usePatrimoineRealtime(
   entries: Entry[],
   usdRate: number,
@@ -185,7 +223,11 @@ export function usePatrimoineRealtime(
     const set = new Set(selectedTypes);
     const byMonth: Record<string, number> = {};
     entries
-      .filter((e) => set.has(e.type))
+      .filter((e) => {
+        if (!set.has(e.type)) return false;
+        if ((e.type === "Action" || e.type === "Crypto") && e.statut === "Vendu") return false;
+        return true;
+      })
       .forEach((e) => {
         const k = monthKey(e.date);
         byMonth[k] = (byMonth[k] || 0) + realtimeValueEUR(e, usdRate, market);

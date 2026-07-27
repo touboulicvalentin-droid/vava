@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { Plus, RefreshCw } from "lucide-react";
+import { Plus, Wallet } from "lucide-react";
 import type { AssetType, CryptoDatum, Entry, StockDatum, Suggestion } from "@/types";
 import type { Theme } from "@/lib/theme";
 import { fmt, fmtUsd } from "@/lib/finance";
-import { calculateRating } from "@/lib/rating";
 import { AutoComplete } from "@/components/AutoComplete";
-import { ScoreBadge } from "@/components/ScoreBadge";
 
 interface AssetFormState {
   nom: string;
@@ -28,7 +26,8 @@ interface AssetTableProps {
   suggestions: Suggestion[];
   unit: string;
   usdRate: number;
-  onBuy: (kind: AssetType, f: AssetFormState, setF: (f: AssetFormState) => void) => Promise<void>;
+  argentLiquide: number; // EUR disponible (déjà déduit du déjà utilisé)
+  onBuy: (kind: AssetType, f: AssetFormState, setF: (f: AssetFormState) => void, useLiquide: boolean) => Promise<void>;
   onSell: (id: string, prixVente: number) => Promise<void>;
   onShowDetail: (e: Entry) => void;
 }
@@ -41,18 +40,21 @@ export function AssetTable({
   form,
   setForm,
   data,
-  dataLoading,
+  dataLoading: _dataLoading,
   dataUpdated,
-  refresh,
+  refresh: _refresh,
   suggestions,
   unit,
   usdRate,
+  argentLiquide,
   onBuy,
   onSell,
   onShowDetail,
 }: AssetTableProps) {
   const [sellingId, setSellingId] = useState<string | null>(null);
   const [sellPrice, setSellPrice] = useState("");
+  const [useLiquide, setUseLiquide] = useState(false);
+
   const open = entries.filter((e) => e.type === kind && e.statut !== "Vendu");
   const sold = entries.filter((e) => e.type === kind && e.statut === "Vendu");
 
@@ -61,6 +63,12 @@ export function AssetTable({
   const primaryBtn =
     "glossy-btn flex items-center justify-center gap-1.5 h-9 px-3 text-sm rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 text-black font-medium";
   const ghostBtn = `glossy-ghost h-8 px-2.5 text-xs rounded-xl border ${themeName === "dark" ? "border-white/10 text-neutral-300 hover:bg-white/5" : "border-black/10 text-neutral-700 hover:bg-black/5"}`;
+
+  // Montant en USD que cet achat coûterait
+  const montantAchatUsd =
+    parseFloat(form.quantite || "0") * parseFloat(form.prixAchat || "0");
+  const montantAchatEur = montantAchatUsd * usdRate;
+  const liquideSuffisant = argentLiquide >= montantAchatEur && montantAchatEur > 0;
 
   function toEur(usd: number): number {
     return usd * usdRate;
@@ -73,6 +81,13 @@ export function AssetTable({
       setSellingId(null);
       setSellPrice("");
     });
+  }
+
+  function handleBuy() {
+    void onBuy(kind, form, (f) => {
+      setForm(f);
+      setUseLiquide(false);
+    }, useLiquide);
   }
 
   return (
@@ -110,25 +125,76 @@ export function AssetTable({
             value={form.date}
             onChange={(e) => setForm({ ...form, date: e.target.value })}
           />
-          <button onClick={() => onBuy(kind, form, setForm)} className={primaryBtn}>
+          <button onClick={handleBuy} className={primaryBtn}>
             <Plus size={15} /> Acheter
           </button>
         </div>
+
+        {/* Proposition argent liquide */}
+        {argentLiquide > 0 && (
+          <div className={`mt-3 flex items-center gap-3 rounded-xl px-3 py-2.5 ${
+            themeName === "dark"
+              ? "bg-emerald-500/10 border border-emerald-500/20"
+              : "bg-emerald-50 border border-emerald-200"
+          }`}>
+            <Wallet size={14} className="text-emerald-400 shrink-0" aria-hidden="true" />
+            <div className="flex-1 min-w-0">
+              <span className={`text-xs ${T.textMuted}`}>
+                Argent liquide disponible&nbsp;:&nbsp;
+                <span className="text-emerald-400 font-semibold">{fmt(argentLiquide)}</span>
+              </span>
+              {montantAchatEur > 0 && !liquideSuffisant && (
+                <span className={`ml-2 text-xs ${T.neg}`}>
+                  (insuffisant pour {fmt(montantAchatEur)})
+                </span>
+              )}
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer shrink-0">
+              <span className={`text-xs ${liquideSuffisant ? T.textMuted : T.textFaint}`}>
+                Utiliser le liquide
+              </span>
+              <button
+                role="switch"
+                aria-checked={useLiquide}
+                disabled={!liquideSuffisant}
+                onClick={() => setUseLiquide((v) => !v)}
+                className={`relative w-9 h-5 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                  useLiquide
+                    ? "bg-emerald-500"
+                    : themeName === "dark"
+                      ? "bg-white/10"
+                      : "bg-black/10"
+                } disabled:opacity-40 disabled:cursor-not-allowed`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                    useLiquide ? "translate-x-4" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </label>
+          </div>
+        )}
+
+        {/* Résumé si toggle activé */}
+        {useLiquide && liquideSuffisant && (
+          <p className={`mt-2 text-xs ${T.textFaint}`}>
+            {fmt(montantAchatEur)} sera déduit de votre argent liquide.
+            Solde après achat&nbsp;: <span className="text-emerald-400">{fmt(argentLiquide - montantAchatEur)}</span>
+          </p>
+        )}
       </div>
 
       <div className={card}>
         <div className="flex items-center justify-between mb-3">
-          <div className={`text-sm font-medium ${T.textMuted}`}>Portefeuille (prix en direct)</div>
-          <button
-            onClick={refresh}
-            disabled={dataLoading}
-            className={`flex items-center gap-1 text-xs ${T.textFaint} hover:${T.text}`}
-          >
-            <RefreshCw size={12} className={dataLoading ? "animate-spin" : ""} />
-            {dataUpdated
-              ? `maj ${dataUpdated.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
-              : "actualiser"}
-          </button>
+          <div className={`text-sm font-medium ${T.textMuted}`}>
+            Portefeuille
+            {dataUpdated && (
+              <span className={`ml-2 text-xs font-normal ${T.textFaint}`}>
+                maj {dataUpdated.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+              </span>
+            )}
+          </div>
         </div>
         <div className={`overflow-hidden rounded-lg border ${T.rowBorder}`}>
           <table className="w-full text-sm">
@@ -140,17 +206,18 @@ export function AssetTable({
                 <th className="text-right px-3 py-2">Prix actuel</th>
                 <th className="text-right px-3 py-2">Valeur (€)</th>
                 <th className="text-right px-3 py-2">Latent</th>
-                {kind === "Action" && <th className="text-right px-3 py-2">Score</th>}
                 <th className="text-right px-3 py-2">Vente</th>
               </tr>
             </thead>
             <tbody>
               {open.map((e) => {
-                const d = data[e.nom] as StockDatum | undefined;
-                const prixActuel = d?.prix ?? e.prix_achat ?? 0;
+                const d = data[e.nom];
+                const prixActuel =
+                  (d as StockDatum | undefined)?.price ??
+                  (d as CryptoDatum | undefined)?.prix ??
+                  e.prix_achat ?? 0;
                 const valeurUsd = (e.quantite ?? 0) * prixActuel;
                 const latent = valeurUsd - e.montant;
-                const score = kind === "Action" ? calculateRating(d).global : null;
                 return (
                   <tr key={e.id} className={`glossy-row border-t ${T.rowBorder}`}>
                     <td className="px-3 py-2 font-medium">
@@ -167,11 +234,6 @@ export function AssetTable({
                     <td className={`px-3 py-2 text-right ${latent >= 0 ? T.pos : T.neg}`}>
                       {fmtUsd(latent)}
                     </td>
-                    {kind === "Action" && (
-                      <td className="px-3 py-2 text-right">
-                        <ScoreBadge score={score} />
-                      </td>
-                    )}
                     <td className="px-3 py-2 text-right">
                       {sellingId === e.id ? (
                         <div className="flex gap-1 justify-end">
@@ -205,10 +267,7 @@ export function AssetTable({
               })}
               {open.length === 0 && (
                 <tr>
-                  <td
-                    colSpan={kind === "Action" ? 8 : 7}
-                    className={`px-3 py-6 text-center ${T.textFaint}`}
-                  >
+                  <td colSpan={7} className={`px-3 py-6 text-center ${T.textFaint}`}>
                     Rien en portefeuille.
                   </td>
                 </tr>
@@ -216,7 +275,7 @@ export function AssetTable({
             </tbody>
           </table>
         </div>
-        <p className={`text-xs ${T.textFaint} mt-2`}>Prix et scores estimés via recherche web — à vérifier.</p>
+        <p className={`text-xs ${T.textFaint} mt-2`}>Prix en direct — rafraichir via le bouton en haut de l&apos;application.</p>
       </div>
 
       <div className={card}>

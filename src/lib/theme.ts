@@ -10,7 +10,6 @@ export interface Theme {
   input: string;
   headRow: string;
   rowBorder: string;
-  trackBg: string;
   chartGrid: string;
   chartText: string;
   tooltipBg: string;
@@ -49,7 +48,6 @@ export function getTheme(theme: ThemeName): Theme {
           "bg-black/25 border border-white/10 text-neutral-100 placeholder:text-neutral-500 focus:border-white/25",
         headRow: "bg-white/[0.03] text-neutral-500",
         rowBorder: "border-white/[0.07]",
-        trackBg: "bg-white/[0.08]",
         chartGrid: "rgba(255,255,255,0.08)",
         chartText: "#94A3B8",
         tooltipBg: "#161b2e",
@@ -81,7 +79,6 @@ export function getTheme(theme: ThemeName): Theme {
           "bg-white/80 border border-black/10 text-neutral-900 placeholder:text-neutral-400 focus:border-black/20",
         headRow: "bg-black/[0.03] text-neutral-500",
         rowBorder: "border-black/[0.06]",
-        trackBg: "bg-black/[0.07]",
         chartGrid: "rgba(0,0,0,0.08)",
         chartText: "#475569",
         tooltipBg: "#ffffff",

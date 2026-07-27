@@ -8,6 +8,11 @@
     <meta property="og:image" content="https://bolt.new/static/og_default.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://bolt.new/static/og_default.png" />
+    <script>
+      // Fallback for Vite's HMR client global when the dev server is reached
+      // directly (without the preview proxy that normally injects it).
+      window.__WS_TOKEN__ = window.__WS_TOKEN__ || "";
+    </script>
   </head>
   <body>
     <div id="root"></div>
